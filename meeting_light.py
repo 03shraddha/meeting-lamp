@@ -2,6 +2,7 @@
 """Turn a WiZ bulb red for the 2 minutes before each meeting, then restore it.
 
 Reads meetings from schedule.json (refreshed from Google Calendar by Claude).
+Only meetings with "response": "accepted" (or no response field) trigger the light.
 Talks to the bulb with raw UDP JSON on port 38899. No dependencies.
 
 Usage:
@@ -99,6 +100,10 @@ def load_meetings():
         return []
     out = []
     for m in data.get("meetings", []):
+        # Only meetings you accepted. A meeting with no "response" field
+        # counts as accepted, so hand-written entries still work.
+        if m.get("response", "accepted") != "accepted":
+            continue
         try:
             out.append((dt.datetime.fromisoformat(m["start"]), m.get("title", "")))
         except Exception:

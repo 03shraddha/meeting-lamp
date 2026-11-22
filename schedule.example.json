@@ -1,1 +1,4 @@
-{"meetings": [{"title": "Team sync", "start": "2026-11-23T10:00:00+05:30"}]}
+{"meetings": [
+  {"title": "Team sync", "start": "2026-11-23T10:00:00+05:30", "response": "accepted"},
+  {"title": "Optional review", "start": "2026-11-23T15:00:00+05:30", "response": "needsAction"}
+]}

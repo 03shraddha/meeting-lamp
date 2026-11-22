@@ -8,7 +8,7 @@ My lamp turns red 2 minutes before every meeting.
 
 ## How it works
 
-A small Python script reads your next meetings from `schedule.json` and checks the time every 15 seconds. Two minutes before a meeting, it saves the bulb's color and sets the bulb to red. When the meeting starts, the bulb goes back to its old color.
+A small Python script reads your next meetings from `schedule.json` and checks the time every 15 seconds. Two minutes before a meeting you accepted, it saves the bulb's color and sets the bulb to red. When the meeting starts, the bulb goes back to its old color.
 
 The script talks to a Philips WiZ bulb over UDP on your Wi-Fi. It needs no cloud account and no extra packages. You can fill `schedule.json` from Google Calendar with a script or an assistant.
 
@@ -59,7 +59,7 @@ launchctl load ~/Library/LaunchAgents/com.meetinglamp.plist
 | `tick_seconds` | 15 | How often the daemon checks the schedule |
 | `schedule_file` | `schedule.json` | Path to the meetings file |
 
-`schedule.json` has a list of meetings. Each meeting has a `title` and a `start` time in ISO 8601 format with a time zone.
+`schedule.json` has a list of meetings. Each meeting has a `title` and a `start` time in ISO 8601 format with a time zone. It can also have a `response` field with your Google Calendar response. The bulb turns red only when `response` is `accepted`. Meetings you declined, have not answered, or that have no other guests do not turn it red. A meeting with no `response` field counts as accepted.
 
 ## Newer firmware
 
