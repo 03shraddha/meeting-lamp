@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Turn a WiZ bulb red for the 2 minutes before each meeting, then restore it.
 
-Reads meetings from schedule.json (refreshed from Google Calendar by Claude).
+Reads meetings from schedule.json. With "ical_url" and "my_email" in config.json,
+the daemon fills schedule.json itself from the calendar's secret iCal address.
 Only meetings with "response": "accepted" (or no response field) trigger the light.
 Talks to the bulb with raw UDP JSON on port 38899. No dependencies.
 
@@ -9,6 +10,7 @@ Usage:
   python3 meeting_light.py discover        # find bulbs on the LAN
   python3 meeting_light.py status          # print bulb state
   python3 meeting_light.py test            # red for 5s, then restore
+  python3 meeting_light.py sync            # fill schedule.json from the iCal URL
   python3 meeting_light.py run             # the daemon loop
 """
 import json, socket, sys, time, datetime as dt
@@ -23,20 +25,37 @@ ALERT = CFG.get("alert", {"r": 255, "g": 0, "b": 0, "dimming": 100})
 TICK = CFG.get("tick_seconds", 15)
 SCHEDULE = HERE / CFG.get("schedule_file", "schedule.json")
 STATE = HERE / ".saved_state.json"
+ICAL_URL = CFG.get("ical_url", "")          # secret: never print or commit it
+MY_EMAIL = CFG.get("my_email", "").lower()
+SYNC_MIN = CFG.get("sync_minutes", 15)
+SYNC_DAYS = CFG.get("sync_days", 2)
 RESTORE_KEYS = ("state", "dimming", "temp", "r", "g", "b", "c", "w", "sceneId")
 
 
 def udp(msg, ip=None, tries=3, timeout=1.5):
-    ip = ip or BULB_IP
+    """Send one JSON command and return the bulb's reply.
+    Replies from any other address are ignored, so another device on the
+    network cannot answer in the bulb's place."""
+    ip = socket.gethostbyname(ip or BULB_IP)
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.settimeout(timeout)
     try:
         for _ in range(tries):
             s.sendto(json.dumps(msg).encode(), (ip, PORT))
-            try:
-                return json.loads(s.recvfrom(4096)[0])
-            except socket.timeout:
-                continue
+            deadline = time.monotonic() + timeout
+            while (left := deadline - time.monotonic()) > 0:
+                s.settimeout(left)
+                try:
+                    data, addr = s.recvfrom(4096)
+                except socket.timeout:
+                    break
+                if addr[0] != ip:
+                    continue
+                try:
+                    reply = json.loads(data)
+                except ValueError:
+                    continue
+                if isinstance(reply, dict):
+                    return reply
     finally:
         s.close()
     return None
@@ -55,8 +74,10 @@ def sign(msg):
     Add sigTs to params and an HMAC-SHA256 of the compact params JSON."""
     if not KEY_FILE.exists():
         return msg
-    import base64, hashlib, hmac
-    key = bytes.fromhex(KEY_FILE.read_text().strip())
+    import base64, hashlib, hmac, os
+    if KEY_FILE.stat().st_mode & 0o077:       # readable by other users
+        os.chmod(KEY_FILE, 0o600)
+    key =bytes.fromhex(KEY_FILE.read_text().strip())
     params = {**msg.get("params", {}), "sigTs": int(time.time())}
     body = json.dumps(params, separators=(",", ":")).encode()
     mac = base64.b64encode(hmac.new(key, body, hashlib.sha256).digest()).decode()
@@ -118,6 +139,194 @@ def in_alert_window(now, meetings):
     return None
 
 
+# ---- calendar sync: secret iCal URL -> schedule.json -----------------------
+# Plain parsing, no AI in the loop. Only the start time, a short title and your
+# response are kept. Descriptions, links and guest lists are dropped.
+
+WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
+PARTSTAT = {"ACCEPTED": "accepted", "DECLINED": "declined", "TENTATIVE": "tentative"}
+
+
+def _unfold(text):
+    lines = []
+    for line in text.splitlines():
+        if line[:1] in (" ", "\t") and lines:
+            lines[-1] += line[1:]
+        else:
+            lines.append(line)
+    return lines
+
+
+def _split(s, sep):
+    """Split on sep, but not inside double quotes."""
+    parts, cur, quoted = [], "", False
+    for ch in s:
+        if ch == '"':
+            quoted = not quoted
+        if ch == sep and not quoted:
+            parts.append(cur); cur = ""
+        else:
+            cur += ch
+    return parts + [cur]
+
+
+def _prop(line):
+    """'NAME;K=V;K2=V2:value' -> (NAME, {K: V}, value)"""
+    quoted = False
+    for i, ch in enumerate(line):
+        if ch == '"':
+            quoted = not quoted
+        elif ch == ":" and not quoted:
+            break
+    else:
+        return None
+    bits = _split(line[:i], ";")
+    params = {}
+    for b in bits[1:]:
+        k, _, v = b.partition("=")
+        params[k.upper()] = v.strip('"')
+    return bits[0].upper(), params, line[i + 1:]
+
+
+def _dt(value, params):
+    """iCal date-time -> aware datetime. All-day dates return None."""
+    from zoneinfo import ZoneInfo
+    value = value.strip()
+    if params.get("VALUE") == "DATE" or len(value) == 8:
+        return None
+    if value.endswith("Z"):
+        return dt.datetime.strptime(value, "%Y%m%dT%H%M%SZ").replace(tzinfo=dt.timezone.utc)
+    naive = dt.datetime.strptime(value, "%Y%m%dT%H%M%S")
+    try:
+        return naive.replace(tzinfo=ZoneInfo(params["TZID"]))
+    except Exception:
+        return naive.astimezone()
+
+
+def parse_ics(text):
+    events, ev, depth = [], None, 0
+    for line in _unfold(text):
+        if line.startswith("BEGIN:"):
+            if line == "BEGIN:VEVENT":
+                ev, depth = {"attendees": [], "exdates": set()}, 0
+            elif ev is not None:
+                depth += 1                    # VALARM etc. inside the event
+            continue
+        if line.startswith("END:"):
+            if line == "END:VEVENT" and ev is not None:
+                events.append(ev); ev = None
+            elif ev is not None:
+                depth -= 1
+            continue
+        if ev is None or depth:
+            continue
+        p = _prop(line)
+        if not p:
+            continue
+        name, params, value = p
+        try:
+            if name == "DTSTART":
+                ev["start"] = _dt(value, params)
+            elif name == "SUMMARY":
+                ev["title"] = value.replace("\\,", ",").replace("\\;", ";").replace("\\n", " ")[:80]
+            elif name == "UID":
+                ev["uid"] = value
+            elif name == "STATUS":
+                ev["status"] = value.upper()
+            elif name == "RRULE":
+                ev["rrule"] = dict(kv.split("=", 1) for kv in value.split(";") if "=" in kv)
+            elif name == "EXDATE":
+                ev["exdates"].update(_dt(v, params) for v in value.split(","))
+            elif name == "RECURRENCE-ID":
+                ev["recurrence_id"] = _dt(value, params)
+            elif name == "ATTENDEE":
+                email = value.lower().removeprefix("mailto:")
+                ev["attendees"].append((email, params.get("PARTSTAT", "NEEDS-ACTION").upper()))
+        except ValueError:
+            pass                              # skip a bad field, keep the event
+    return events
+
+
+def _occurrences(ev, hi):
+    """Start times of an event up to hi. Supports DAILY and WEEKLY rules."""
+    start = ev.get("start")
+    if start is None:
+        return []
+    rr = ev.get("rrule")
+    if not rr:
+        return [start]
+    freq, step = rr.get("FREQ"), int(rr.get("INTERVAL", 1))
+    if freq not in ("DAILY", "WEEKLY"):
+        print(f"sync: skipped a {freq} repeat rule (not supported)")
+        return []
+    until = _dt(rr["UNTIL"], {}) if "UNTIL" in rr else None
+    count = int(rr["COUNT"]) if "COUNT" in rr else None
+    days = {WEEKDAYS.index(d[-2:]) for d in rr.get("BYDAY", "").split(",") if d[-2:] in WEEKDAYS}
+    days = days or {start.weekday()}
+    d0 = start.date()
+    monday0 = d0 - dt.timedelta(days=d0.weekday())
+    out, n, d = [], 0, d0
+    while True:
+        when = start.replace(year=d.year, month=d.month, day=d.day)
+        if when >= hi or (until and when > until) or (count and n >= count):
+            break
+        if freq == "DAILY":
+            match = (d - d0).days % step == 0
+        else:
+            monday = d - dt.timedelta(days=d.weekday())
+            match = d.weekday() in days and ((monday - monday0).days // 7) % step == 0
+        if match:
+            n += 1
+            if when not in ev["exdates"]:
+                out.append(when)
+        d += dt.timedelta(days=1)
+    return out
+
+
+def my_response(ev):
+    for email, status in ev["attendees"]:
+        if email == MY_EMAIL:
+            return PARTSTAT.get(status, "needsAction")
+    return "none"                             # no guests: a block, not a meeting
+
+
+def ics_to_meetings(text, now):
+    lo, hi = now - dt.timedelta(hours=1), now + dt.timedelta(days=SYNC_DAYS)
+    events = parse_ics(text)
+    moved = {(e.get("uid"), e["recurrence_id"]) for e in events if e.get("recurrence_id")}
+    out = []
+    for ev in events:
+        if ev.get("status") == "CANCELLED":
+            continue
+        for when in _occurrences(ev, hi):
+            if not ev.get("recurrence_id") and (ev.get("uid"), when) in moved:
+                continue                      # this instance was moved or edited
+            if lo <= when < hi:
+                out.append((when.astimezone(now.tzinfo), ev.get("title", ""), my_response(ev)))
+    return [{"title": t, "start": w.isoformat(), "response": r} for w, t, r in sorted(out)]
+
+
+def sync():
+    """Fill schedule.json from the iCal URL. Return True on success."""
+    import urllib.request
+    if not (ICAL_URL and MY_EMAIL):
+        return False
+    if not ICAL_URL.startswith("https://"):
+        print("sync: ical_url must start with https://"); return False
+    try:
+        with urllib.request.urlopen(ICAL_URL, timeout=20) as r:
+            text = r.read(5_000_000).decode("utf-8", "replace")
+        meetings = ics_to_meetings(text, dt.datetime.now().astimezone())
+    except Exception as e:                    # never print the URL itself
+        print(f"sync failed: {type(e).__name__}"); return False
+    tmp = SCHEDULE.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"meetings": meetings}, indent=1))
+    tmp.replace(SCHEDULE)
+    print(f"sync: {len(meetings)} events, "
+          f"{sum(m['response'] == 'accepted' for m in meetings)} accepted")
+    return True
+
+
 def alert_on():
     if STATE.exists():                        # already alerting
         set_pilot(ALERT)
@@ -143,8 +352,12 @@ def alert_off():
 
 
 def run():
-    print(f"watching {SCHEDULE} bulb={BULB_IP} lead={LEAD_MIN}m")
+    print(f"watching {SCHEDULE} bulb={BULB_IP} lead={LEAD_MIN}m"
+          f" sync={'on' if ICAL_URL else 'off'}")
+    last_sync = 0.0
     while True:
+        if ICAL_URL and time.monotonic() - last_sync >= SYNC_MIN * 60:
+            sync(); last_sync = time.monotonic()
         now = dt.datetime.now().astimezone()
         meetings = [(s if s.tzinfo else s.astimezone(), t) for s, t in load_meetings()]
         title = in_alert_window(now, meetings)
@@ -180,6 +393,9 @@ def main():
             print("red FAILED"); sys.exit(1)
         print("red sent, waiting 5s"); time.sleep(5)
         print("restored" if set_pilot(build_restore(p)) else "restore FAILED")
+    elif cmd == "sync":
+        if not sync():
+            print("sync did nothing. Set ical_url and my_email in config.json.")
     elif cmd == "run":
         run()
 

@@ -8,5 +8,9 @@
     "dimming": 100
   },
   "tick_seconds": 15,
-  "schedule_file": "schedule.json"
+  "schedule_file": "schedule.json",
+  "ical_url": "",
+  "my_email": "you@example.com",
+  "sync_minutes": 15,
+  "sync_days": 2
 }
