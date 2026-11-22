@@ -1,0 +1,10 @@
+# local settings and personal data
+config.json
+schedule.json
+.signing_key
+.saved_state.json
+com.shraddha.meetinglight.plist
+# demo videos
+*.mp4
+.DS_Store
+__pycache__/

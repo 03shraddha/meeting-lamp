@@ -1,0 +1,12 @@
+{
+  "bulb_ip": "192.168.1.50",
+  "lead_minutes": 2,
+  "alert": {
+    "r": 255,
+    "g": 0,
+    "b": 0,
+    "dimming": 100
+  },
+  "tick_seconds": 15,
+  "schedule_file": "schedule.json"
+}
