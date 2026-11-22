@@ -1,15 +1,16 @@
 # meeting-lamp
 
-A Philips WiZ bulb turns red for the 2 minutes before each meeting. When the meeting starts, the bulb goes back to its previous color.
+My lamp turns red 2 minutes before every meeting.
 
-It runs as a small Python daemon with no dependencies. It talks to the bulb over UDP on your local network.
+<p align="center"><img src="media/demo.gif" width="300" alt="The lamp turns red before a meeting"></p>
+
+[Watch the demo with sound](media/demo.mp4)
 
 ## How it works
 
-1. `schedule.json` holds your next meetings. You can fill it from Google Calendar with a script or an assistant.
-2. Every 15 seconds the daemon checks whether a meeting starts in the next 2 minutes.
-3. If one does, it saves the bulb's current state and sets the bulb to full red.
-4. When the meeting starts, it restores the saved state.
+A small Python script reads your next meetings from `schedule.json` and checks the time every 15 seconds. Two minutes before a meeting, it saves the bulb's color and sets the bulb to red. When the meeting starts, the bulb goes back to its old color.
+
+The script talks to a Philips WiZ bulb over UDP on your Wi-Fi. It needs no cloud account and no extra packages. You can fill `schedule.json` from Google Calendar with a script or an assistant.
 
 ## Setup
 

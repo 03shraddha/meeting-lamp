@@ -8,3 +8,4 @@ com.shraddha.meetinglight.plist
 *.mp4
 .DS_Store
 __pycache__/
+!media/demo.mp4
