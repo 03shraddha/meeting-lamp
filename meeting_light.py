@@ -40,7 +40,11 @@ def udp(msg, ip=None, tries=3, timeout=1.5):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         for _ in range(tries):
-            s.sendto(json.dumps(msg).encode(), (ip, PORT))
+            try:
+                s.sendto(json.dumps(msg).encode(), (ip, PORT))
+            except OSError as e:              # e.g. macOS Local Network permission missing
+                print(f"cannot reach bulb: {e.strerror}")
+                return None
             deadline = time.monotonic() + timeout
             while (left := deadline - time.monotonic()) > 0:
                 s.settimeout(left)
