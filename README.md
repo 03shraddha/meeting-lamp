@@ -10,7 +10,7 @@ My lamp turns red 2 minutes before every meeting.
 
 ## How it works
 
-A small Python script reads your next meetings from `schedule.json` and checks the time every 15 seconds. Two minutes before a meeting you accepted, it saves the bulb's color and sets the bulb to red. When the meeting starts, the bulb goes back to its old color.
+A small Python script reads your next meetings from `schedule.json` and checks the time every 15 seconds. Two minutes before a meeting you accepted, or an event you added yourself, it saves the bulb's color and sets the bulb to red. When the meeting starts, the bulb goes back to its old color.
 
 The script talks to a Philips WiZ bulb over UDP on your Wi-Fi. It needs no cloud account and no extra packages. It can fill `schedule.json` from your Google Calendar by itself. See [Calendar sync](#calendar-sync).
 
@@ -56,6 +56,7 @@ launchctl load ~/Library/LaunchAgents/com.meetinglamp.plist
 | Key | Default | Meaning |
 |---|---|---|
 | `bulb_ip` | | IP address of the bulb |
+| `bulb_mac` | | MAC address of the bulb. When the router gives the bulb a new IP address, the daemon finds it by this MAC and saves the new address |
 | `lead_minutes` | 2 | Minutes before a meeting that the bulb turns red |
 | `alert` | full red | The color for the alert, as WiZ `setPilot` params |
 | `tick_seconds` | 15 | How often the daemon checks the schedule |
@@ -65,7 +66,7 @@ launchctl load ~/Library/LaunchAgents/com.meetinglamp.plist
 | `sync_minutes` | 15 | How often the daemon reads the calendar |
 | `sync_days` | 2 | How many days ahead to read |
 
-`schedule.json` has a list of meetings. Each meeting has a `title` and a `start` time in ISO 8601 format with a time zone. It can also have a `response` field with your Google Calendar response. The bulb turns red only when `response` is `accepted`. Meetings you declined, have not answered, or that have no other guests do not turn it red. A meeting with no `response` field counts as accepted.
+`schedule.json` has a list of meetings. Each meeting has a `title` and a `start` time in ISO 8601 format with a time zone. It can also have a `response` field with your Google Calendar response. The bulb turns red when `response` is `accepted`, or `none` for an event you added with no guests. Meetings you declined, marked as maybe or have not answered do not turn it red. A meeting with no `response` field counts as accepted.
 
 ## Calendar sync
 

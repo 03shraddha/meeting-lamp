@@ -3,7 +3,8 @@
 
 Reads meetings from schedule.json. With "ical_url" and "my_email" in config.json,
 the daemon fills schedule.json itself from the calendar's secret iCal address.
-Only meetings with "response": "accepted" (or no response field) trigger the light.
+Meetings you accepted and events you added with no guests ("response": "none")
+trigger the light. Entries with no response field count too.
 Talks to the bulb with raw UDP JSON on port 38899. No dependencies.
 
 Usage:
@@ -19,6 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 CFG = json.loads((HERE / "config.json").read_text()) if (HERE / "config.json").exists() else {}
 BULB_IP = CFG.get("bulb_ip", "")
+BULB_MAC = CFG.get("bulb_mac", "").lower().replace(":", "")
 PORT = CFG.get("port", 38899)
 LEAD_MIN = CFG.get("lead_minutes", 2)
 ALERT = CFG.get("alert", {"r": 255, "g": 0, "b": 0, "dimming": 100})
@@ -65,8 +67,66 @@ def udp(msg, ip=None, tries=3, timeout=1.5):
     return None
 
 
+def local_prefix():
+    """First three octets of this computer's LAN address, e.g. '192.168.1.'."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("192.0.2.1", 9))           # no packet is sent
+        return s.getsockname()[0].rsplit(".", 1)[0] + "."
+    finally:
+        s.close()
+
+
+_last_find = 0.0
+
+
+def find_bulb():
+    """The router can give the bulb a new IP address. Ask every address on
+    the LAN for its state and keep the one whose MAC matches bulb_mac.
+    Save the new address in config.json. Return True when found."""
+    global BULB_IP, _last_find
+    if not BULB_MAC or time.monotonic() - _last_find < 60:
+        return False
+    _last_find = time.monotonic()
+    prefix = local_prefix()
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        msg = json.dumps({"method": "getPilot", "params": {}}).encode()
+        for _ in range(3):                    # the first round can be lost to ARP lookups
+            for i in range(1, 255):
+                try:
+                    s.sendto(msg, (f"{prefix}{i}", PORT))
+                except OSError:
+                    pass
+            deadline = time.monotonic() + 2
+            while (left := deadline - time.monotonic()) > 0:
+                s.settimeout(left)
+                try:
+                    data, addr = s.recvfrom(4096)
+                    mac = json.loads(data).get("result", {}).get("mac", "")
+                except socket.timeout:
+                    break
+                except (ValueError, AttributeError):
+                    continue
+                if mac.lower() != BULB_MAC:
+                    continue
+                if addr[0] != BULB_IP:
+                    print(f"bulb moved from {BULB_IP} to {addr[0]}")
+                    BULB_IP = addr[0]
+                    cfg = json.loads((HERE / "config.json").read_text())
+                    cfg["bulb_ip"] = BULB_IP
+                    (HERE / "config.json").write_text(json.dumps(cfg, indent=2) + "\n")
+                return True
+    finally:
+        s.close()
+    print("bulb not found on the LAN")
+    return False
+
+
 def get_pilot():
     r = udp({"method": "getPilot", "params": {}})
+    if r is None and find_bulb():
+        r = udp({"method": "getPilot", "params": {}})
     return (r or {}).get("result")
 
 
@@ -91,6 +151,8 @@ def sign(msg):
 def set_pilot(params):
     """Return the reply on success, None on timeout or a bulb error."""
     r = udp(sign({"method": "setPilot", "params": params}))
+    if r is None and find_bulb():
+        r = udp(sign({"method": "setPilot", "params": params}))
     if r and "error" in r:
         err = r["error"]
         print(f"bulb refused setPilot: {err.get('code')} {err.get('message')}")
@@ -125,9 +187,11 @@ def load_meetings():
         return []
     out = []
     for m in data.get("meetings", []):
-        # Only meetings you accepted. A meeting with no "response" field
-        # counts as accepted, so hand-written entries still work.
-        if m.get("response", "accepted") != "accepted":
+        # Meetings you accepted, and events you added with no guests
+        # ("none"). Declined, tentative and unanswered invites are skipped.
+        # A meeting with no "response" field counts, so hand-written
+        # entries still work.
+        if m.get("response", "accepted") not in ("accepted", "none"):
             continue
         try:
             out.append((dt.datetime.fromisoformat(m["start"]), m.get("title", "")))
@@ -291,7 +355,7 @@ def my_response(ev):
     for email, status in ev["attendees"]:
         if email == MY_EMAIL:
             return PARTSTAT.get(status, "needsAction")
-    return "none"                             # no guests: a block, not a meeting
+    return "none"                             # no guests: an event you added
 
 
 def ics_to_meetings(text, now):
@@ -327,7 +391,7 @@ def sync():
     tmp.write_text(json.dumps({"meetings": meetings}, indent=1))
     tmp.replace(SCHEDULE)
     print(f"sync: {len(meetings)} events, "
-          f"{sum(m['response'] == 'accepted' for m in meetings)} accepted")
+          f"{sum(m['response'] in ('accepted', 'none') for m in meetings)} turn the bulb red")
     return True
 
 

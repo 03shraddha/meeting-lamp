@@ -12,5 +12,6 @@
   "ical_url": "",
   "my_email": "you@example.com",
   "sync_minutes": 15,
-  "sync_days": 2
+  "sync_days": 2,
+  "bulb_mac": ""
 }
