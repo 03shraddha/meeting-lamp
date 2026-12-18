@@ -1,72 +1,36 @@
-# meeting-lamp
+<h1 align="center">💡 meeting-lamp</h1>
+
+<p align="center"><b>My lamp turns red 2 minutes before every meeting.</b></p>
+
+<p align="center"><a href="https://github.com/03shraddha/meeting-lamp"><img alt="GitHub stars" src="https://img.shields.io/github/stars/03shraddha/meeting-lamp?logo=github&label=stars"></a> <a href="https://www.apple.com/macos/"><img alt="runs on macOS" src="https://img.shields.io/badge/runs_on-macOS-1e1b4b?logo=apple&logoColor=white"></a> <a href="https://www.wizconnected.com"><img alt="works with Philips WiZ" src="https://img.shields.io/badge/works_with-Philips_WiZ-1e1b4b"></a></p>
 
 Made by [@03shraddha](https://github.com/03shraddha)
 
-My lamp turns red 2 minutes before every meeting.
+## Features
+
+meeting-lamp turns a Philips WiZ bulb red before your meetings and puts its color back after. Clone the repository to use it; the steps are in [CONTRIBUTING](.github/CONTRIBUTING.md).
+
+<p align="center">🔴<br><b>Red before you join</b><br>Two minutes before a meeting you accepted, or an event you added yourself, the bulb turns red.</p>
+
+<p align="center">🎨<br><b>Back to your color</b><br>When the meeting starts, the bulb goes back to its old color.</p>
+
+<p align="center">✅<br><b>Only your meetings</b><br>Meetings you declined, marked as maybe or have not answered do not turn it red.</p>
+
+<p align="center">🔒<br><b>Your calendar stays private</b><br>It drops descriptions, links and guest lists. No AI reads your calendar.</p>
+
+<p align="center">🧰<br><b>No sign-up needed</b><br>It needs no cloud account and no extra packages.</p>
+
+## In action
 
 <p align="center"><img src="media/demo.gif" width="300" alt="The lamp turns red before a meeting"></p>
 
-[Watch the demo with sound](media/demo.mp4)
+<p align="center"><b><a href="media/demo.mp4">Watch the demo with sound</a></b></p>
 
-## How it works
+## How the lamp works
 
 A small Python script reads your next meetings from `schedule.json` and checks the time every 15 seconds. Two minutes before a meeting you accepted, or an event you added yourself, it saves the bulb's color and sets the bulb to red. When the meeting starts, the bulb goes back to its old color.
 
 The script talks to a Philips WiZ bulb over UDP on your Wi-Fi. It needs no cloud account and no extra packages. It can fill `schedule.json` from your Google Calendar by itself. See [Calendar sync](#calendar-sync).
-
-## Setup
-
-1. Connect the bulb to the same Wi-Fi network as your computer.
-2. In the WiZ app, turn on **Allow local communication**.
-3. Copy the example files:
-
-   ```bash
-   cp config.example.json config.json
-   cp schedule.example.json schedule.json
-   ```
-
-4. Find the bulb's IP address and put it in `config.json` as `bulb_ip`:
-
-   ```bash
-   python3 meeting_light.py discover
-   ```
-
-5. Test the bulb. It turns red for 5 seconds and then goes back to its color:
-
-   ```bash
-   python3 meeting_light.py test
-   ```
-
-## Run it
-
-```bash
-python3 meeting_light.py run
-```
-
-To start it at login on macOS, copy `com.meetinglamp.plist.example` to `~/Library/LaunchAgents/com.meetinglamp.plist`. Set the script path in it, then load it:
-
-```bash
-launchctl load ~/Library/LaunchAgents/com.meetinglamp.plist
-```
-
-## Settings
-
-`config.json`:
-
-| Key | Default | Meaning |
-|---|---|---|
-| `bulb_ip` | | IP address of the bulb |
-| `bulb_mac` | | MAC address of the bulb. When the router gives the bulb a new IP address, the daemon finds it by this MAC and saves the new address |
-| `lead_minutes` | 2 | Minutes before a meeting that the bulb turns red |
-| `alert` | full red | The color for the alert, as WiZ `setPilot` params |
-| `tick_seconds` | 15 | How often the daemon checks the schedule |
-| `schedule_file` | `schedule.json` | Path to the meetings file |
-| `ical_url` | | Secret iCal address of your calendar |
-| `my_email` | | Your email on the calendar, to find your response |
-| `sync_minutes` | 15 | How often the daemon reads the calendar |
-| `sync_days` | 2 | How many days ahead to read |
-
-`schedule.json` has a list of meetings. Each meeting has a `title` and a `start` time in ISO 8601 format with a time zone. It can also have a `response` field with your Google Calendar response. The bulb turns red when `response` is `accepted`, or `none` for an event you added with no guests. Meetings you declined, marked as maybe or have not answered do not turn it red. A meeting with no `response` field counts as accepted.
 
 ## Calendar sync
 
@@ -75,17 +39,32 @@ The daemon can read your calendar from its secret iCal address every 15 minutes.
 1. In Google Calendar, open **Settings**, then your calendar, then **Integrate calendar**.
 2. Copy **Secret address in iCal format**. Some work accounts hide this option. Then you must fill `schedule.json` another way.
 3. In `config.json`, set `ical_url` to that address and `my_email` to your calendar email.
-4. Test it:
-
-   ```bash
-   python3 meeting_light.py sync
-   ```
+4. Test it with `python3 meeting_light.py sync`.
 
 Anyone with the secret address can read your calendar. Keep it only in `config.json`, which is in `.gitignore`. If it leaks, reset it in the same settings page.
 
 The sync supports one-off events and events that repeat daily or weekly. It skips monthly and yearly repeats.
 
 Do not let an AI assistant fill `schedule.json` from your calendar. Anyone can send you an invite, and its description can hold instructions to the assistant.
+
+## Fit
+
+- Use it when you own a Philips WiZ bulb and want a light that warns you before a meeting.
+- Look elsewhere when your bulb is not a WiZ bulb: the script talks only to WiZ bulbs.
+- Look elsewhere when your work account hides the secret iCal address: then you must fill the schedule file another way.
+
+The bulb and your computer must share one Wi-Fi network, and the WiZ app must allow local communication, or the script cannot reach the bulb.
+
+Clone the repository, turn on local communication in the WiZ app, and follow the setup steps in [CONTRIBUTING](.github/CONTRIBUTING.md).
+
+## How it compares
+
+| | [03shraddha/meeting-lamp](https://github.com/03shraddha/meeting-lamp) | [theak/eventstarts](https://github.com/theak/eventstarts) | [ZacSadan/InMeeting-Light](https://github.com/ZacSadan/InMeeting-Light) |
+|---|---|---|---|
+| Output | WiZ | Webhook | Yeelight |
+| Calendar | iCal | iCal | Google API |
+| Runs as | Daemon | Script | Cron |
+| Extra packages | None | pip | pip |
 
 ## Security
 
@@ -94,6 +73,12 @@ Do not let an AI assistant fill `schedule.json` from your calendar. Anyone can s
 - The daemon opens no listening port and runs no code from the bulb or the calendar.
 - The daemon sets `.signing_key` to owner-only access when it reads the key.
 
-## Newer firmware
+The script does not do these:
 
-Some newer WiZ firmware accepts only signed commands. If the bulb refuses `setPilot`, put the `udp_signing_key` from your WiZ app export into a file named `.signing_key`. This file is in `.gitignore`. Do not commit it.
+- ❌ sends your calendar to an AI
+- ❌ keeps descriptions, links or guest lists
+- ❌ opens a listening port
+- ❌ runs code from the bulb or the calendar
+- ❌ accepts a reply from any address but the bulb's
+- ❌ sends telemetry
+- ❌ updates itself
