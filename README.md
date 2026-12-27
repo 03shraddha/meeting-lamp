@@ -1,10 +1,10 @@
+<table align="right"><tr><td><img width="300" src="media/demo.gif" alt="The lamp turns red before a meeting"></td></tr></table>
+
 # meeting-lamp
 
 Made by [@03shraddha](https://github.com/03shraddha)
 
 My lamp turns red 2 minutes before every meeting.
-
-<p align="center"><img src="media/demo.gif" width="300" alt="The lamp turns red before a meeting"></p>
 
 [Watch the demo with sound](media/demo.mp4)
 
