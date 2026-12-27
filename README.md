@@ -1,6 +1,6 @@
-<table align="right"><tr><td><img width="300" src="media/demo.gif" alt="The lamp turns red before a meeting"></td></tr></table>
-
 # meeting-lamp
+
+<table align="right"><tr><td><img width="180" src="media/demo.gif" alt="The lamp turns red before a meeting"></td></tr></table>
 
 Made by [@03shraddha](https://github.com/03shraddha)
 
